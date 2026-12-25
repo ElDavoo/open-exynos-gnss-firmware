@@ -28,6 +28,10 @@ Better than the original: sums of 1 ms with a correlator in steps of 1/4 chip fo
 - strong signals (over 40 dB-Hz) may be cut in the 8 bit sums; the measured strength is too low then;
 - no QZSS, SBAS or Galileo; no power saving between positions.
 
+## Devices with this chip
+
+The Exynos 7870 (`universal7870`) is in the Samsung Galaxy Tab A 10.1 2016 (SM-T580, **SM-T585**), J7 2016 (SM-J710), J7 Prime (SM-G610), A3 2017 (SM-A320), J5 2017 (SM-J530), J7 2017 / J7 Pro (SM-J730), J7 Nxt / Core (SM-J701), J6 (SM-J600), A6 2018 (SM-A600) and M10 (SM-M105). **Only the SM-T585 was tested.** The others should have the same GNSS core, if they do not use a separate GPS chip (as the SM-T580 does, from Broadcom). Reports are welcome.
+
 ## Build and use
 
 ```sh
@@ -50,6 +54,11 @@ The firmware is loaded into the core's memory at each start. Nothing is written 
 | `fw/gnss.c` | messages and sleep |
 
 [`HARDWARE.md`](HARDWARE.md) describes the hardware, for which there is no public documentation: enough to write another firmware. The messages are in `PROTOCOL.md` of open-exynos-gnss. `research/`, `trace/` and `sdr/` hold the programs with which it was found out: own test programs on the core, a recorder that logs all hardware accesses of an image, an emulator for the start-up, evaluation in Python.
+
+## See also
+
+- [open-exynos-gnss](https://github.com/ElDavoo/open-exynos-gnss): the host software, replaces Samsung's `gpsd` and `gps.default.so`
+- [open-exynos-mfc](https://github.com/ElDavoo/open-exynos-mfc): open firmware for the video codec of the same chip (`s5p-mfc-v10.fw`)
 
 ## Licence
 
