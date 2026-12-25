@@ -31,18 +31,21 @@ static void put(u32 *at, const void *d, u32 n)
 
 /* The shared memory is only within reach while the main processor's side has been asked for. Messages wait here meanwhile */
 int io_closed;
+u32 io_lost, io_most;				/* messages without room; the most words that waited */
 static u32 queue[1600], queued;			/* words: mid | length << 16, data */
-void io_flush(void)
+static u32 sent;
+/* sends what fits; true if nothing is left. */
+int io_flush(void)
 {
-	u32 at = 0;
+	while (sent < queued) {
+		u32 len = queue[sent] >> 16;
 
-	while (at < queued) {
-		u32 len = queue[at] >> 16;
-
-		send_message((u16)queue[at], queue + at + 1, len);
-		at += 1 + ((len + 3) >> 2);
+		if (send_message((u16)queue[sent], queue + sent + 1, len) < 0)
+			return 0;
+		sent += 1 + ((len + 3) >> 2);
 	}
-	queued = 0;
+	queued = sent = 0;
+	return 1;
 }
 int send_message(u16 mid, const void *data, u32 len)
 {
@@ -51,11 +54,15 @@ int send_message(u16 mid, const void *data, u32 len)
 	u32 head, used, betp = len + 10;
 
 	if (io_closed) {
-		if (queued + 1 + ((len + 3) >> 2) > sizeof(queue) / 4)
+		if (queued + 1 + ((len + 3) >> 2) > sizeof(queue) / 4) {
+			io_lost++;
 			return -1;
+		}
 		queue[queued] = mid | len << 16;
 		memcpy(queue + queued + 1, data, len);
 		queued += 1 + ((len + 3) >> 2);
+		if (queued > io_most)
+			io_most = queued;
 		return 0;
 	}
 	head = MBOX_WORD(W_RX_HEAD);

@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include "radio.h"
 #include "when.h"
 #include "num.h"
 
@@ -116,6 +117,23 @@ void time_update(void)
 	if (fbest) {
 		fshift = (s32)(fbest->f - aim_find(fbest->num)->f);
 		fshift_known = 1;
+		/* A strong signal has weak echoes at steps of 1 kHz, 24 dB below it and at another place of the code. A channel on such an echo looks
+		 * healthy, but is some km wrong. Its frequency gives it away */
+		for (u32 i = 0; i < NCH; i++) {
+			struct chan *c = &ch[i];
+			struct aim *a;
+			s32 d;
+
+			if (!c->num || c->drop || c->snr > fbest->snr / 8 || !(a = aim_find(c->num)) || !a->known)
+				continue;
+			d = (s32)(c->f - a->f) - fshift;
+			if (d > 500 * 2099 || d < -500 * 2099) {
+				say("G%u is an echo, %d Hz beside", c->num, d / 2099);
+				c->drop = 1;
+				a->tried = ticks() - 32768 * 3;		/* search the right one at once */
+				a->fails = 0;
+			}
+		}
 	}
 	if (!best)
 		return;

@@ -219,6 +219,14 @@ The vendor's firmware can stream the samples of the radio ("SOFTI"): 1 KB blocks
 
 `fw/radio.c` does 1 and 2, `fw/front.c` the rest.
 
+## False signals outdoors
+
+With strong satellites in view the wide search also finds their cross-correlations: another satellite's code seems to be there, about 24 dB below the strong signal, at a wrong place of the code and with the Doppler of the strong one plus or minus a multiple of 1 kHz. Such a signal can be followed like a real one, and as long as it is, the right satellite is not searched for. We saw it in about half of the outdoor starts (G21, really 40 dB-Hz, held at the wrong frequency for 25 s). The remedy: as soon as the clock error is known from the strongest satellite, a much weaker channel more than 500 Hz from its predicted frequency is dropped and searched again at once.
+
+Reflections: early and late at a half and a quarter of a chip together ("double delta", 2 (L1 - E1) - (L2 - E2)) make the code loop less sensitive to them. All the places needed are in the entry anyway. It costs noise, so it is only used above about 27 dB-Hz.
+
+The memory has room for 24 channels, and the engine keeps up with them: 8 to 13 ms behind, with the samples staying for 20 ms.
+
 ## Not known or not done yet
 
 - The mixer: the vendor measures its values at each start; we write those of one tablet. Other chips may want others.

@@ -410,6 +410,18 @@ static void read_sums(struct chan *c)
 
 	while (c->rd != wp && wp < TRACK_ENTRIES && !c->drop) {
 		u32 a = track_entry(c->buf, c->rd), v = PAIR_AT(a, MID), e = PAIR_AT(a, MID - s), l = PAIR_AT(a, MID + s), x = PAIR_AT(a, 1), y = PAIR_AT(a, 38), k;
+		s32 er = re(e), em = im(e), lr = re(l), lm = im(l);
+
+		/*
+		 * "Double delta": 2 (L1 - E1) - (L2 - E2) with the places half as far from the middle. The slope for the signal itself is the same, but
+		 * a reflection that comes more than a quarter of a chip later has the same share in both parts and vanishes; a closer one counts half
+		 */
+		if (c->sharp && s > 1) {
+			u32 e1 = PAIR_AT(a, MID - s / 2), l1 = PAIR_AT(a, MID + s / 2);
+
+			er = 2 * re(e1) - er; em = 2 * im(e1) - em;
+			lr = 2 * re(l1) - lr; lm = 2 * im(l1) - lm;
+		}
 
 #ifdef CODETEST
 		codetest(c, a);
@@ -419,14 +431,14 @@ static void read_sums(struct chan *c)
 		k = c->sync ? c->ph / 5u : 0;
 		if (SOFTWIPE && c->sync && sig_pattern[c->sys] >> c->ph & 1) {
 			c->si[k] -= re(v); c->sq[k] -= im(v);
-			c->ei -= re(e); c->eq -= im(e);
-			c->li -= re(l); c->lq -= im(l);
+			c->ei -= er; c->eq -= em;
+			c->li -= lr; c->lq -= lm;
 			c->ni[0] -= re(x); c->nq[0] -= im(x);
 			c->ni[1] -= re(y); c->nq[1] -= im(y);
 		} else {
 			c->si[k] += re(v); c->sq[k] += im(v);
-			c->ei += re(e); c->eq += im(e);
-			c->li += re(l); c->lq += im(l);
+			c->ei += er; c->eq += em;
+			c->li += lr; c->lq += lm;
 			c->ni[0] += re(x); c->nq[0] += im(x);
 			c->ni[1] += re(y); c->nq[1] += im(y);
 		}

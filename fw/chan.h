@@ -7,7 +7,7 @@
 #define CHAN_H
 #include "corr.h"
 #include "sig.h"
-#define NCH 16					/* satellites followed at once */
+#define NCH 24					/* satellites followed at once */
 #define NLOOK 4					/* searches by software at once, see look.h */
 #define TRACK_RECS (NCH + NLOOK + 4)		/* a record that has been stopped has to rest */
 #define MID 20					/* the signal is held at this place of 40 */
@@ -19,6 +19,7 @@ struct chan {
 	u8 sync, ph;				/* it is known where a symbol begins; place of the next period in its symbol */
 	u8 sure;				/* 'base' is right */
 	u8 drop, weak, windows;
+	u8 sharp;				/* strong enough for the discriminator against reflections */
 	s32 late;				/* how far the engine was behind at its last update, 1/16 ms */
 	u32 polled, moved;			/* when there was no news in the record, and the last news */
 	u32 buf, last;				/* +0x38 of the record when seen last */

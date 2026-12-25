@@ -22,7 +22,8 @@ enum { W_RX_HEAD = 10, W_RX_TAIL, W_TX_HEAD, W_TX_TAIL };	/* names of the main p
 /* io.c */
 int send_message(u16 mid, const void *data, u32 len);	/* waits in a queue while io_closed */
 extern int io_closed;
-void io_flush(void);
+extern u32 io_lost, io_most;
+int io_flush(void);
 int receive_message(u16 *mid, u8 *data, u32 cap);	/* length, or -1: nothing there */
 void say(const char *fmt, ...);				/* %u %d %x %s, to the log of the main processor */
 void *memcpy(void *d, const void *s, size_t n);

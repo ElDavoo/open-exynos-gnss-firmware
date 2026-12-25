@@ -10,7 +10,7 @@
 #endif
 
 #define NWIDE 4					/* wide searches at once, of two records each: one covers half of the code */
-#define NSLOTS 32				/* records for narrow searches; they use the memory of the wide ones, which end when the time is known */
+#define NSLOTS 22				/* records for narrow searches; they use the memory of the wide ones, which end when the time is known */
 #define NJOBS 10
 #define PARTS 8					/* records side by side for one satellite */
 #define WIDE_REC(i) (TRACK_RECS + (i))
@@ -287,7 +287,7 @@ void seek_run(void)
 		/* one after the other, so that the load shows */
 		for (u32 k = 0; k < NSLOTS; k++)
 			used += busy[k];
-		if (used >= 24 || (s32)(ticks() - since) < 1000)
+		if (used >= NSLOTS * 3 / 4 || (s32)(ticks() - since) < 1000)
 			return;
 
 #ifdef PROBE

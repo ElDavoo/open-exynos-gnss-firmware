@@ -86,6 +86,7 @@ void chan_window(struct chan *c)
 	}
 	if (TRACE)
 		say("W G%u n %u snr %d f %d code %d p %d n %u sync %u%u undone %u late %d/16 slots %u", c->num, c->windows, c->snr, (s32)(c->f - sig_if[c->sys]) / 2099, c->dcode, c->p, c->n, c->sync, c->sure, chan_undone, c->late, seek_busy);
+	c->sharp = c->snr > (c->sharp ? 2000 : 3000);	/* about 26 and 28 dB-Hz */
 	if (c->sure)
 		return tell_words(c);
 	if (time_known && (a = aim_find(c->num)) && a->known) {
@@ -147,9 +148,9 @@ static void idle(void)
 static u8 inbox[3400];
 int main(void)
 {
-	static const u8 version[] = "\x20\0\0\0" "open-exynos-gnss firmware 0.2";
+	static const u8 version[] = "\x20\0\0\0" "open-exynos-gnss firmware 0.3";
 	struct front f;
-	u32 last, second = 0, opened;
+	u32 last, second = 0, opened, more = 0;
 	int r, w;
 
 	memset(&f, 0, sizeof(f));
@@ -184,13 +185,13 @@ int main(void)
 			time_update();
 			tell_measurements();
 			if (second % 10 == 5) {
-				say("%u s: %u aims, %u wide, %u narrow, %u hits, %u cancelled, %u lost, %u restarts, %u undone, behind %d ms, asleep %u %%, level %x", second, naim,
-				    seek_wide, seek_narrow, seek_hits, seek_cancelled, seek_lost, chan_missed, chan_undone, chan_lag_top / 16, idle_time / 3277, REG(0xa0010014));
+				say("%u s: %u aims, %u wide, %u narrow, %u hits, %u cancelled, %u lost, %u restarts, %u undone, behind %d ms, asleep %u %%, level %x, queue %u words, %u without room", second, naim,
+				    seek_wide, seek_narrow, seek_hits, seek_cancelled, seek_lost, chan_missed, chan_undone, chan_lag_top / 16, idle_time / 3277, REG(0xa0010014), io_most, io_lost);
 				idle_time = 0;
 				chan_lag_top = 0;
 			}
 			io_closed = 0;
-			io_flush();
+			more = !io_flush();
 			opened = ticks();
 		}
 		if (!io_closed) {
@@ -205,7 +206,11 @@ int main(void)
 				for (;;)
 					__asm__ volatile("cpsid i\n wfi");
 			}
-			if (ticks() - opened > 1600)	/* 50 ms for answers */
+			if (more && io_flush()) {
+				more = 0;
+				opened = ticks();
+			}
+			if (ticks() - opened > (more ? 9800 : 1600))	/* 50 ms for answers */
 				io_closed = 1;
 		} else if (ticks() - last < 32768) {
 			host_access(0);

@@ -11,10 +11,11 @@ Works in daily use tests on one tablet, in Android 17 (LineageOS 24) on Linux 7.
 | | |
 |---|---|
 | Systems | GPS L1 C/A; GLONASS L1OF (all 14 channels); BeiDou B1I, also C38 to C46, which the vendor's firmware does not know |
-| Satellites | up to 16 at once |
+| Satellites | up to 24 at once |
 | First position | 10 to 30 s at a window with known orbits |
 | Accuracy | at the same window as good as the vendor's firmware: both means within about 10 m of each other |
-| Satellites at that window | 14 to 16 with ours, 8 to 14 with the vendor's |
+| Satellites at that window | 14 to 16 with ours, 8 to 14 with the vendor's (version 0.2 with 16 channels) |
+| Outdoors, half of the sky blocked, not moving, 4 runs of a minute each in turn | satellites used: 18 to 21 with ours, 16 to 18 with the vendor's. First position: 9 to 12 s against 8 to 9 s. Scatter around the mean (median): 3 to 9 m against 2 to 5 m, so **the vendor's positions are steadier**. The means of single runs differ by up to about 20 m with both |
 | After deep sleep | 3 of 3, position after 17 to 20 s |
 | Processor | asleep 64 to 75 % of the time |
 
@@ -22,7 +23,7 @@ Better than the original: sums of 1 ms with a correlator in steps of 1/4 chip fo
 
 **Not tested or not there yet:**
 
-- tested on one device only, mostly indoors at a window, hardly outside and not while moving;
+- tested on one device only, mostly indoors at a window, half an hour outside, and not while moving;
 - the mixer of the radio chip is not calibrated at the start, the values are those of our tablet; other devices may receive worse;
 - the filters against single interfering tones are off;
 - strong signals (over 40 dB-Hz) may be cut in the 8 bit sums; the measured strength is too low then;
