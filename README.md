@@ -1,0 +1,58 @@
+# Open source GNSS firmware for the Samsung Exynos 7870 (K140 "KEPLER" core)
+
+A free replacement, written from scratch, for the closed firmware of the GPS receiver in the **Exynos 7870** (the Cortex-M0+ core that Samsung's texts call **K140** or **KEPLER**, with the radio chip S925). It receives **GPS, GLONASS and BeiDou** and works with the open host software [open-exynos-gnss](https://github.com/ElDavoo/open-exynos-gnss), so that nothing of Samsung's or SiRF's is needed for GPS on mainline Linux, postmarketOS or LineageOS. Developed on the **Samsung Galaxy Tab A 10.1 2016 LTE (SM-T585, gtaxllte)**.
+
+21 KB instead of 169 KB. No vendor code inside.
+
+## State
+
+Works in daily use tests on one tablet, in Android 17 (LineageOS 24) on Linux 7.3:
+
+| | |
+|---|---|
+| Systems | GPS L1 C/A; GLONASS L1OF (all 14 channels); BeiDou B1I, also C38 to C46, which the vendor's firmware does not know |
+| Satellites | up to 16 at once |
+| First position | 10 to 30 s at a window with known orbits |
+| Accuracy | at the same window as good as the vendor's firmware: both means within about 10 m of each other |
+| Satellites at that window | 14 to 16 with ours, 8 to 14 with the vendor's |
+| After deep sleep | 3 of 3, position after 17 to 20 s |
+| Processor | asleep 64 to 75 % of the time |
+
+Better than the original: sums of 1 ms with a correlator in steps of 1/4 chip for all systems, more BeiDou satellites, start without knowing the time.
+
+**Not tested or not there yet:**
+
+- tested on one device only, mostly indoors at a window, hardly outside and not while moving;
+- the mixer of the radio chip is not calibrated at the start, the values are those of our tablet; other devices may receive worse;
+- the filters against single interfering tones are off;
+- strong signals (over 40 dB-Hz) may be cut in the 8 bit sums; the measured strength is too low then;
+- no QZSS, SBAS or Galileo; no power saving between positions.
+
+## Build and use
+
+```sh
+NDK=/path/to/android-ndk ./build.sh       # or without NDK if clang and lld are in PATH
+```
+
+Put `out/open-gnss-k140.bin` into `/vendor/firmware/` (or `/lib/firmware/`); the library and the program `kgnss` of open-exynos-gnss use it. The kernel driver for `/dev/gnss_ipc` and the modem driver are in [this pull request](https://github.com/alessandro-fontana/linux-exynos7870/pull/2); the modem has to run, because the crystal is shared.
+
+The firmware is loaded into the core's memory at each start. Nothing is written permanently, and the core accepts any image: there is no signature check.
+
+## How it works
+
+| File | |
+|---|---|
+| `fw/radio.c`, `fw/front.c` | power, radio chip, converter, sample rings |
+| `fw/corr.c`, `fw/sig.c` | channel records of the correlation engine; the signals of the three systems |
+| `fw/chan.c` | follows satellites: loops for code and frequency, data bits |
+| `fw/seek.c`, `fw/look.c` | searches: wide without knowing the time, then narrow ones with 20 ms in phase |
+| `fw/when.c` | the time from the data bits, predictions of the main processor, navigation data |
+| `fw/gnss.c` | messages and sleep |
+
+[`HARDWARE.md`](HARDWARE.md) describes the hardware, for which there is no public documentation: enough to write another firmware. The messages are in `PROTOCOL.md` of open-exynos-gnss. `research/`, `trace/` and `sdr/` hold the programs with which it was found out: own test programs on the core, a recorder that logs all hardware accesses of an image, an emulator for the start-up, evaluation in Python.
+
+## Licence
+
+MIT. The vendor's firmware, dumps of the boot ROM and recordings are not included.
+
+This is interoperability work, not connected to Samsung. It was written with the help of an LLM (Claude).

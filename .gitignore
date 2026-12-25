@@ -1,0 +1,6 @@
+out/
+private/
+__pycache__/
+*.bin
+*.elf
+*.asm
