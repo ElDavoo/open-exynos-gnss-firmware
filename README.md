@@ -60,6 +60,7 @@ The firmware is loaded into the core's memory at each start. Nothing is written 
 
 - [open-exynos-gnss](https://github.com/ElDavoo/open-exynos-gnss): the host software, replaces Samsung's `gpsd` and `gps.default.so`
 - [open-exynos-mfc](https://github.com/ElDavoo/open-exynos-mfc): open firmware for the video codec of the same chip (`s5p-mfc-v10.fw`)
+- [open-qca9377-firmware](https://github.com/ElDavoo/open-qca9377-firmware): open firmware for the Wi-Fi chip of the same tablet (Qualcomm QCA9377, ath10k)
 
 ## Licence
 
