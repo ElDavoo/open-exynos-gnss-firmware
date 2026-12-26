@@ -52,6 +52,8 @@ void aims_take(const u8 *d, s32 len)
 			a->bit = le32(e + 0x0c);
 			a->sub = le32(e + 0x10);
 			a->tunc = le32(e + 0x14);
+			if (a->tunc > 10000)		/* the search takes as long as this is; beyond it a satellite has to tell the time by itself */
+				a->tunc = 10000;
 			a->ms = e[0x18] | e[0x19] << 8;
 			a->f = le32(e + 0x1c) + (u32)sig_off[sig_sys(a->num)];
 			a->unc = le32(e + 0x20);

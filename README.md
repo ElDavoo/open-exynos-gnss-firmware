@@ -18,6 +18,7 @@ Works in daily use tests on one tablet, in Android 17 (LineageOS 24) on Linux 7.
 | Outdoors, half of the sky blocked, not moving, 4 runs of a minute each in turn | satellites used: 18 to 21 with ours, 16 to 18 with the vendor's. First position: 9 to 12 s against 8 to 9 s. Scatter around the mean (median): 3 to 9 m against 2 to 5 m, so **the vendor's positions are steadier** (measured with the same fault of the library, so the vendor's may be better still). The means of single runs differ by up to about 20 m with both |
 | After deep sleep | 3 of 3, position after 17 to 20 s |
 | Processor | asleep 64 to 75 % of the time |
+| Battery, whole tablet, 6 turns each | receiver off 186 mA, with ours 209, with the vendor's 207: no difference that can be measured |
 
 Better than the original: sums of 1 ms with a correlator in steps of 1/4 chip for all systems, more BeiDou satellites, start without knowing the time.
 
@@ -56,6 +57,12 @@ The firmware is loaded into the core's memory at each start. Nothing is written 
 | `fw/gnss.c` | messages and sleep |
 
 [`HARDWARE.md`](HARDWARE.md) describes the hardware, for which there is no public documentation: enough to write another firmware. The messages are in `PROTOCOL.md` of open-exynos-gnss. `research/`, `trace/` and `sdr/` hold the programs with which it was found out: own test programs on the core, a recorder that logs all hardware accesses of an image, an emulator for the start-up, evaluation in Python.
+
+## Security
+
+What comes from outside: data bits of the satellites (radio) and lists from the main processor (host). `test/fuzz.sh` runs the code for both on a PC with random and changed input under address and arithmetic checks (clang, libFuzzer). On 26 December that found one fault: an uncertainty of the time from the host was not limited, so that a senseless value would have made one search take almost forever; it is capped now. After that 1.1 million inputs found nothing more. Not covered: the code that touches registers, which only runs on the core, and the start messages of the host for the radio.
+
+The core has no secrets, but it knows the position's raw data: whoever may open `/dev/gnss_ipc` can calculate where the device is. In Android only the GNSS service may.
 
 ## See also
 
