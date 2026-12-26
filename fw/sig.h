@@ -6,6 +6,7 @@
 enum { GPS, GLO, BDS };
 #define NUM_GLO0 77				/* GLONASS: frequency channel + 77 */
 #define NUM_BDS 138				/* BeiDou: number + 138; 176 to 201 (C38 to C63) are ours */
+#define NUM_QZS 210				/* QZSS: 211 to 220 are the codes 193 to 202 */
 u32 sig_sys(u32 num);
 void sig_code(u32 num, u32 *w28, u32 *w2c);	/* start values of the code generators, and the frequency of a GLONASS channel */
 /* the signs of the 20 periods of a data symbol, bit n: period n is inverted. GLONASS: the second half; BeiDou: its second code 00000100110101001110 */

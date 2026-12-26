@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "sig.h"
 
-u32 sig_sys(u32 num) { return num < 70 ? GPS : num < 84 ? GLO : BDS; }
+u32 sig_sys(u32 num) { return num < 70 || num > NUM_QZS ? GPS : num < 84 ? GLO : BDS; }		/* QZSS sends the signal of GPS */
 
 /*
  * 96250 Hz, 96244.1 Hz, 96250 Hz * 1561.098 / 1575.42, in units of 16.369 MHz / 2^35: so the main processor counts. Measured, the code fits the
@@ -17,6 +17,8 @@ static const u16 first10[32] = {
 	01440, 01620, 01710, 01744, 01133, 01455, 01131, 01454, 01626, 01504, 01642, 01750, 01764, 01772, 01775, 01776,
 	01156, 01467, 01633, 01715, 01746, 01763, 01063, 01706, 01743, 01761, 01770, 01774, 01127, 01453, 01625, 01712,
 };
+/* IS-QZSS-PNT, table 3.2.2-1: the same for the codes 193 to 202 */
+static const u16 first10_qzs[10] = { 0727, 0170, 030, 0472, 01237, 0414, 01050, 01630, 0571, 0732 };
 /* BeiDou interface document B1I 3.0, table 4-1: the stages of G2 whose sum is the second part of the code, three digits of base 16 */
 static const u16 phase[63] = {
 	0x13, 0x14, 0x15, 0x16, 0x18, 0x19, 0x1a, 0x1b, 0x27, 0x34, 0x35, 0x36, 0x38, 0x39, 0x3a, 0x3b, 0x45, 0x46, 0x48, 0x49, 0x4a,
@@ -31,7 +33,7 @@ void sig_code(u32 num, u32 *w28, u32 *w2c)
 
 	*w28 = 0x3ff;
 	if (sys == GPS) {
-		u32 v = num ? first10[num - 1] ^ 0x3ff : 0;
+		u32 v = num > NUM_QZS ? first10_qzs[num - NUM_QZS - 1] ^ 0x3ff : num ? first10[num - 1] ^ 0x3ff : 0;
 
 		for (u32 i = 0; i < 10; i++)
 			r |= (v >> i & 1) << (9 - i);

@@ -13,7 +13,7 @@ Works in daily use tests on one tablet, in Android 17 (LineageOS 24) on Linux 7.
 | Systems | GPS L1 C/A; GLONASS L1OF (all 14 channels); BeiDou B1I, also C38 to C46, which the vendor's firmware does not know |
 | Satellites | up to 24 at once |
 | First position | 10 to 30 s at a window with known orbits |
-| Accuracy | **not comparable yet.** This line used to say "as good as the vendor's firmware". That was wrong: with the vendor's firmware our library read BeiDou and GLONASS wrongly until 26 December, which made the vendor's positions worse than they are. The measurement will be repeated with the corrected library |
+| Accuracy | the vendor's firmware is still a little better: median error 12 m (11 recordings, 4 to 37 m) against **14 m with ours** (14 recordings, 5 to 68 m), at two windows and outdoors, all calculated with the same version of the library. With good signals both measure equally well (spread about 5 m); ours has more outliers in the first seconds. *Until 26 December this line said "as good as the vendor's": that was wrong, a fault of our library made the vendor's positions worse* |
 | Satellites at that window | 14 to 16 with ours, 8 to 14 with the vendor's (version 0.2 with 16 channels) |
 | Outdoors, half of the sky blocked, not moving, 4 runs of a minute each in turn | satellites used: 18 to 21 with ours, 16 to 18 with the vendor's. First position: 9 to 12 s against 8 to 9 s. Scatter around the mean (median): 3 to 9 m against 2 to 5 m, so **the vendor's positions are steadier** (measured with the same fault of the library, so the vendor's may be better still). The means of single runs differ by up to about 20 m with both |
 | After deep sleep | 3 of 3, position after 17 to 20 s |
@@ -27,7 +27,8 @@ Better than the original: sums of 1 ms with a correlator in steps of 1/4 chip fo
 - the mixer of the radio chip is not calibrated at the start, the values are those of our tablet; other devices may receive worse;
 - the filters against single interfering tones are off;
 - strong signals (over 40 dB-Hz) may be cut in the 8 bit sums; the measured strength is too low then;
-- no QZSS, SBAS or Galileo; no power saving between positions.
+- QZSS (since 0.4) was never received: no such satellite can be seen from Europe. Its signal is that of GPS with other codes;
+- no SBAS or Galileo; no power saving between positions.
 
 ## Devices with this chip
 

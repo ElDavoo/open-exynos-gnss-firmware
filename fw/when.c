@@ -40,7 +40,7 @@ void aims_take(const u8 *d, s32 len)
 			default_unc = le32(e + 0x20);
 			continue;
 		}
-		if (naim >= NAIM || (e[8] > 32 && e[8] < 70) || (e[8] > 83 && e[8] < 139) || e[8] > NUM_BDS + 63)
+		if (naim >= NAIM || (e[8] > 32 && e[8] < 70) || (e[8] > 83 && e[8] < 139) || (e[8] > NUM_BDS + 63 && e[8] <= NUM_QZS) || e[8] > NUM_QZS + 10)
 			continue;
 		memset(a, 0, sizeof(*a));
 		a->num = e[8];

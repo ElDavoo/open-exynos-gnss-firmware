@@ -148,7 +148,7 @@ static void idle(void)
 static u8 inbox[3400];
 int main(void)
 {
-	static const u8 version[] = "\x20\0\0\0" "open-exynos-gnss firmware 0.3";
+	static const u8 version[] = "\x20\0\0\0" "open-exynos-gnss firmware 0.4";
 	struct front f;
 	u32 last, second = 0, opened, more = 0;
 	int r, w;
