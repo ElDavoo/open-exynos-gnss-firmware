@@ -171,6 +171,7 @@ static u32 mixer_best(u32 i, u32 q, int for_q, u32 middle, u32 range, u32 step, 
 	}
 	return best;
 }
+u32 front_gain(void) { return 31 - (B(0x014) >> 19 & 31); }
 static int converter_again(u32 clock)
 {
 	int r;

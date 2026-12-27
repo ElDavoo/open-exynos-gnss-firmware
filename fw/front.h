@@ -3,6 +3,7 @@
 #define FRONT_H
 #include "kfw.h"
 struct front { u32 version, middle, bad, mixer_i, mixer_q, mixer_error, mixer_fixed, mixer_ticks; };	/* the error of the mixer now and with fixed values */
+u32 front_gain(void);			/* of the gain control now, 0 to 31 */
 int front_start(struct front *f);		/* 0: ok */
 /* The samples of all three systems into rings of 20 ms in the sample memory, for the correlation engine */
 #define RINGS_AT 0x2c000

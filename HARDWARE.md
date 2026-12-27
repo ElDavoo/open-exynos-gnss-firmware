@@ -232,6 +232,24 @@ The vendor's firmware can stream the samples of the radio ("SOFTI"): 1 KB blocks
 
 **Raw samples while the receiver works** (`fw/raw.c`, since 0.6): our firmware does the same next to its normal work. The host clears +0xff000 of the shared memory, sends message 0x55 (u16 at +4: number of blocks), and takes the blocks out of the ring of 1 MB (a quarter of a second) at +0x100000. At +0xff000: `GRAW`, blocks written, most blocks that the core was behind, blocks lost, then u64 the time (units of 1/128 tick) when the first block was seen to begin. Copying 1.2 s every 5 s with 24 channels: at most 26 blocks of 80 behind, none lost.
 
+**Without an end** (since 0.7): the longer message 0x55 has the number of blocks as u32 at +8; 0xffffffff goes on until a message with 0 there. The host reads the ring of 1 MB at least four times per second. In long runs the core was up to 74 of its 80 blocks behind, so sooner or later it misses a whole turn of 20 ms, and nothing in the write position shows that. The firmware compares the number of blocks with the clock (one block is 4096 ticks) and leaves out the numbers of the lost ones, so that the time of all later blocks stays right; +0xff020 counts the turns lost. 4.09 MB/s; reading them takes 4 % of one Cortex-A53 at 1.6 GHz.
+
+### Phase of the carrier and gain
+
+(since 0.7, `fw/chan.c`) The frequency loop alone leaves 0.14 to 0.27 m/s of noise, and up to 0.25 m/s of steady error with weak signals. The phase is better, and the engine does not hand it out. So the firmware adds up what the oscillator of each record turns (time between two steps * frequency word / 1024, in 2^-32 turns) and follows the rest in the sums of 20 ms with a loop of 3 Hz on twice the angle, which does not know the sign of the symbols. Half a turn stays unknown. Things that went wrong on the way:
+
+- the times of the records only resolve 0.14 m, so the phase cannot be had from them;
+- every 25 Hz the sums of 20 ms look the same. A loop that begins before the frequency has settled holds on a wrong line just as well: GPS was 50 Hz off;
+- a record that is started again starts its oscillator from 0. That has to count as a slip.
+
+Checked with satellites and a tablet at rest: the difference between two satellites lies within 0.7 to 1.5 cm of a smooth curve over 20 to 33 s, and the changes per second fit the orbits within 0.02 to 0.05 m/s, including the wandering of the crystal.
+
+The gain (digital front end +0x14, 31 - bits 19-23) is 18 or 19 here. How many dB a step has was not measured.
+
+### When the engine stops
+
+On 27 December 2026 the engine stopped as a whole after 30 s with 12 channels: the times in all records stood still, and new records did not help (5274 of them in 45 s). Why, and how often it happens, is not known. Before 0.7 the firmware then sent the last measurements again and again, with times calculated forward, and the position drifted away with 10 m/s. Now `chan_watch()` starts the engine from nothing if no record has moved for 0.2 s. Tested by linking the first record to itself (`DEFS=-DSTALL=1`, every 40 s): 10 and 19 channels went on within a second.
+
 ### Galileo
 
 - **The correlation engine cannot do it.** Kind of code 3 (bits 15-16 of word 0x00) is skipped: in six variants the time of the record never advanced and no sums appeared (`fw/kind.c`). `fw/kind.c` with `sdr/kind.py` also recovers the code that the engine makes, by correlating it with itself: 995 of 1023 chips of GPS 1. The period of a code at frequency 0 is 16368 ticks for all kinds. There are no Galileo codes in the vendor's firmware, although its texts mention the system: they would need 4 KB per satellite, because they are random numbers and not made by a shift register.

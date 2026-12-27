@@ -21,6 +21,7 @@ struct chan {
 	u8 drop, weak, windows;
 	u8 sharp;				/* strong enough for the discriminator against reflections */
 	s32 late;				/* how far the engine was behind at its last update, 1/16 ms */
+	u32 began;				/* when it was opened */
 	u32 polled, moved;			/* when there was no news in the record, and the last news */
 	u32 buf, last;				/* +0x38 of the record when seen last */
 	u64 t;					/* the same, 64 bits */
@@ -45,7 +46,14 @@ struct chan {
 	s32 snr;				/* energy over noise in 20 ms, 1/256 */
 	s32 level;				/* the same, slowly */
 	s32 cycles;				/* carrier wavelengths against the corrections of the code, 1/1024 */
+	/* The phase of the carrier: that of the engine's oscillator, and what is left in the sums. The unknown sign of the symbols makes it uncertain by half a turn */
+	s64 osc;				/* turns since the start, 1 / 2^OSC */
+	s32 rest, pace;				/* 1/65536 turn; its change from sum to sum, 1/256 of that */
+	s32 off;				/* how far the sums lie beside it on average, 1/65536 turn * 16. Noise alone: 8192 * 16 */
+	u8 slips, lock;				/* how often it was lost */
 };
+#define OSC 32
+void chan_phase(const struct chan *c, u64 e, s32 p, s32 *whole, u32 *frac);	/* turns at the begin e of period p, 1/65536 */
 extern struct chan ch[NCH];
 
 u64 now64(void);				/* has to be called every 2 s */
@@ -62,7 +70,8 @@ void chan_run(struct chan *c);			/* as often as possible */
 void chan_recheck(struct chan *c);		/* where the symbols begin */
 void chan_set_time(struct chan *c, s32 base);
 extern s32 chan_lag, chan_lag_top;		/* how far the engine is behind, 1/16 ms: now, and at most since it was set to 0 */
-extern u32 chan_undone, chan_missed;
+extern u32 chan_undone, chan_missed, chan_dead;	/* the last: starts of the engine */
+void chan_watch(void);				/* starts the engine again if it has stopped */
 /* called by chan_run: */
 void chan_window(struct chan *c);		/* twice per second, after the loops */
 #endif

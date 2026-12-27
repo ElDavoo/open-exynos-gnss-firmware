@@ -31,6 +31,9 @@ Better than the original: sums of 1 ms with a correlator in steps of 1/4 chip fo
 - strong signals (over 40 dB-Hz) may be cut in the 8 bit sums; the measured strength is too low then;
 - QZSS (since 0.4) was never received: no such satellite can be seen from Europe. Its signal is that of GPS with other codes;
 - **Galileo** works together with the [host software](https://github.com/ElDavoo/open-exynos-gnss): the correlation engine cannot make its codes, so the firmware hands over a second of raw samples every few seconds while it goes on with everything else, and the main processor does the rest;
+- since 0.7 the raw samples can also go on without an end next to the normal work. With them the host software reads Galileo's messages and checks their **signature (OSNMA)**, and forged satellites are left out;
+- since 0.7 the phase of the carrier (GPS, GLONASS, BeiDou; within 0.7 to 1.5 cm between two satellites, half a wavelength uncertain) and the gain of the receiver;
+- since 0.7 the correlation engine is started again if it stops. Seen once, 30 s after a start: before, the receiver sent old values from then on, and the position drifted away. **Please update**;
 - no SBAS. Two approaches failed: all 19 codes in 3 s of samples without knowing anything (`sdr/sbas.py`: at most 5.4 sigma, which is noise; two GPS satellites in the same recording had 11 and 7), and 10 s with the clock error known from GPS, only +-250 Hz around the right frequency and in steps of the 2 ms symbols (at most 4.9 sigma; EGNOS 123 and 136: 4.5 and 4.1). The satellites stand low in the south, and nothing of them arrives where the tablet can be;
 - between positions that are wanted 10 s apart or more Android switches the receiver off (since the library no longer claims to do that itself).
 

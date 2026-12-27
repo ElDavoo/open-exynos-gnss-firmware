@@ -66,6 +66,14 @@ static void tell_measurements(void)
 		}
 		put32(r + 0x24, (u32)(c->cycles >> 10));
 		put32(r + 0x28, (u32)c->cycles);
+		if (c->lock) {				/* ours: the phase of the carrier */
+			s32 whole;
+			u32 frac;
+
+			chan_phase(c, chan_epoch(c, now, &p), p, &whole, &frac);
+			put32(r + 0x2c, (u32)whole);
+			put32(r + 0x30, frac | (u32)c->slips << 16 | 0xa5000000);
+		}
 		cn = centibel((u32)c->snr * 50);		/* 50 sums of 20 ms in a second; 0.1 dB */
 		if (cn < 0)
 			cn = 0;
@@ -74,6 +82,7 @@ static void tell_measurements(void)
 		n++;
 	}
 	m[12] = n;
+	m[13] = 0x80 | front_gain();		/* ours */
 	send_message(0x49, m, 16 + 116 * n);
 }
 
@@ -153,7 +162,7 @@ static void idle(void)
 static u8 inbox[3400];
 int main(void)
 {
-	static const u8 version[] = "\x20\0\0\0" "open-exynos-gnss firmware 0.6";
+	static const u8 version[] = "\x20\0\0\0" "open-exynos-gnss firmware 0.7";
 	struct front f;
 	u32 last, second = 0, opened, more = 0;
 	int r, w;
@@ -187,6 +196,7 @@ int main(void)
 			if (ch[i].drop)
 				chan_end(&ch[i]);
 		}
+		chan_watch();
 		seek_run();
 		raw_run();
 #if TONES_ON
@@ -196,6 +206,10 @@ int main(void)
 		if (io_closed && ticks() - last >= 32768 && host_access(1)) {
 			last += 32768;
 			second++;
+#ifdef STALL						/* test: the engine finds no way out of the first record */
+			if (second % 40 == 39)
+				W(REC(0)) = (W(REC(0)) & ~0x7fffu) | REC(0) >> 3;
+#endif
 			time_update();
 			tell_measurements();
 			if (second % 10 == 5) {
@@ -215,7 +229,7 @@ int main(void)
 			if (n >= 12 && mid == 0x54)		/* only our own host software: how well our place is known, m */
 				place_unc = inbox[4] | inbox[5] << 8 | inbox[6] << 16 | (u32)inbox[7] << 24;
 			if (n >= 8 && mid == 0x55)		/* only our own host software: raw samples */
-				raw_want(inbox[4] | inbox[5] << 8);
+				raw_want(n >= 12 ? inbox[8] | inbox[9] << 8 | inbox[10] << 16 | (u32)inbox[11] << 24 : inbox[4] | inbox[5] << 8);	/* the longer message: up to 12 days, 0 ends it */
 			if (n >= 0 && mid == 0x50) {		/* the end */
 				send_message(0x50, "\x08\0\0\0\0\0\0\0", 8);
 				radio_off();

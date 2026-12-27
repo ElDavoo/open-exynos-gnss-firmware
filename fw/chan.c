@@ -12,7 +12,8 @@
 
 struct chan ch[NCH];
 s32 chan_lag, chan_lag_top;
-u32 chan_undone, chan_missed;
+u32 chan_undone, chan_missed, chan_dead;
+static u32 alive, woken;			/* the last news in any record; the last start of the engine */
 static struct { u8 used; u32 since; } pool[TRACK_RECS];
 
 /* early and late are half a chip before and after: this many places of 1/4 CHIP; and half a chip in units, for the discriminator */
@@ -46,6 +47,8 @@ static void give(struct chan *c)
 	pool[c->rec].used = 0;
 	pool[c->rec].since = ticks();
 }
+/* What the oscillator turns in a time (units) beside the middle: 2^32 of its words are an eighth of the clock. 1 / 2^OSC */
+static s64 turns(u32 time, u32 f) { return (s64)(s32)time * (s32)f >> 10; }
 static int start(struct chan *c, u64 epoch)
 {
 	u32 i;
@@ -90,6 +93,7 @@ int chan_open(struct chan *c, u32 num, u32 f, u64 epoch, s32 base)
 	s32 n;
 
 	memset(c, 0, sizeof(*c));
+	c->began = ticks();
 	c->sys = sig_sys(num);
 	c->f = f;
 	n = ahead(c->sys, f, &epoch, base);
@@ -120,6 +124,10 @@ void chan_restart(struct chan *c)
 
 	n = ahead(c->sys, c->f, &e, base >= 0 ? base + p : -1);
 	give(c);
+	c->osc += turns((u32)(e - MID_AT - c->t), c->f - sig_if[c->sys]);
+	c->slips += c->lock;			/* the oscillator begins anew */
+	c->lock = 0;
+	c->off = 8192 * 16;
 	if (!start(c, e)) {
 		c->num = 0;
 		return;
@@ -161,17 +169,49 @@ u64 chan_epoch(const struct chan *c, u64 clock, s32 *p)
 	return e;
 }
 
+void chan_phase(const struct chan *c, u64 e, s32 p, s32 *whole, u32 *frac)
+{
+	s64 t = c->osc + turns((u32)(e - c->t), c->f - sig_if[c->sys]) + ((s64)c->rest << 16) +
+		(((s64)c->pace * (p - (s32)c->n + 10) * 3277 >> 16) << 8);		/* the sum lies 10 ms before its end */
+
+	*whole = (s32)(t >> 32);
+	*frac = (u32)t >> 16;
+}
+#define PACE (6 * 65536 / 50 * 256)		/* 6 Hz */
+/* One sum of 20 ms: twice its angle does not know the symbol. A loop of 3 Hz follows it */
+static void phase(struct chan *c, s32 i, s32 q)
+{
+	s32 e;
+
+	/* The loop of the frequency stays within some Hz. Every 25 Hz the sums look the same: there it would hold just as well, and be wrong */
+	if (c->windows < 6 || c->pace > PACE || c->pace < -PACE) {
+		c->pace = 0;
+		c->off = 8192 * 16;
+	}
+	c->rest += c->pace >> 8;
+	e = (s16)(angle((s64)i * i - (s64)q * q, 2 * (s64)i * q) - 2 * c->rest) / 2;
+	c->rest += e * 5 / 32;
+	c->pace += e * 3;
+	c->off += (e < 0 ? -e : e) - c->off / 16;
+	if (c->lock && c->off > 6000 * 16) {
+		c->lock = 0;
+		c->slips++;
+	} else if (!c->lock && c->off < 4500 * 16) {
+		c->lock = 1;
+	}
+}
+
 /* The engine keeps the state of a channel in its record, and only takes changes right after it has written it */
 void chan_adjust(struct chan *c)
 {
-	u32 r = REC(c->rec), t = W(r + 0x38), t0 = ticks(), f;
+	u32 r = REC(c->rec), t = W(r + 0x38), t0 = ticks(), seen = t, f;
 	s32 n, l;
 
 	if (t == c->last) {
 		c->polled = t0;
 		return;
 	}
-	c->moved = t0;
+	c->moved = alive = t0;
 	/* what the record says counts: the engine may have undone the last change */
 	f = W(r + 0x40);
 	chan_undone += f != c->f;
@@ -193,10 +233,12 @@ void chan_adjust(struct chan *c)
 		}
 		if (c->dfreq) {
 			c->f += (u32)c->dfreq;
+			c->pace -= c->dfreq * 160;	/* the sums turn slower by that: 0.02 s * 65536 * 256 / 2099 */
 			W(r + 0x40) = c->f;
 			c->dfreq = 0;
 		}
 	}
+	c->osc += turns(seen - c->last, f - sig_if[c->sys]);	/* not before the changes: they are in a hurry */
 	c->t += (s64)(s32)(t - c->last);
 	c->last = t;
 	l = (s32)((NOW32 << 12) - t) / (MS / 16);
@@ -269,6 +311,7 @@ static void sum_up(struct chan *c)
 
 		c->d[c->bits % NBITS] = d > 32767 ? 32767 : d < -32767 ? -32767 : d;
 		c->bits++;
+		phase(c, i, q);
 	}
 	c->pi = i;
 	c->pq = q;
@@ -508,6 +551,26 @@ int chan_broken(struct chan *c)
 	if ((lost || far || still) && TRACE)
 		say("R G%u: %s, p %d n %u late %d", c->num, lost ? "samples lost" : far ? "sums lost" : "stands still", c->p, c->n, c->late);
 	return lost || far || still;
+}
+/*
+ * The engine can stop as a whole (seen on 27 December 2026 after 30 s with 12 channels; why and how often is not known). New records do not
+ * help then: all channels stand still for ever. So it is started from nothing, and the channels go on
+ */
+void chan_watch(void)
+{
+	u32 old = 0;
+
+	for (u32 i = 0; i < NCH; i++)
+		old += ch[i].num && ticks() - ch[i].began > 6554;
+	if (old < 2 || ticks() - alive < 6554 || ticks() - woken < 16384)
+		return;
+	say("the correlation engine stands still: started again, %u channels", old);
+	woken = alive = ticks();
+	chan_dead++;
+	corr_init();
+	for (u32 i = 0; i < NCH; i++)
+		if (ch[i].num)
+			chan_restart(&ch[i]);
 }
 void chan_run(struct chan *c)
 {
