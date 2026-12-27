@@ -20,16 +20,18 @@ Works in daily use tests on one tablet, in Android 17 (LineageOS 24) on Linux 7.
 | Processor | asleep 64 to 75 % of the time |
 | Battery, whole tablet, 6 turns each | receiver off 186 mA, with ours 209, with the vendor's 207: no difference that can be measured |
 
+Since 0.5 the mixer of the radio chip is calibrated at each start (0.1 s): what is left of the test signal is 2 to 6 times less than with the fixed values we had before, on this tablet with the same reception. And the start no longer depends on how long it takes: before, a start that was 40 ms slower received nothing at all.
+
 Better than the original: sums of 1 ms with a correlator in steps of 1/4 chip for all systems, more BeiDou satellites, start without knowing the time.
 
 **Not tested or not there yet:**
 
 - tested on one device only, mostly indoors at a window, half an hour outside, and not while moving;
-- the mixer of the radio chip is not calibrated at the start, the values are those of our tablet; other devices may receive worse;
-- the filters against single interfering tones are off;
+- the filters against single interfering tones: search and filters work (the tablet's own tone at 1560 MHz, 60 times its 26 MHz crystal: a filter follows it within 1 kHz, and it is the strongest line in 1 of 40 searches instead of 9), but the automatic part is off (`DEFS=-DTONES_ON=1` switches it on), because it has not been compared with enough satellites in view;
 - strong signals (over 40 dB-Hz) may be cut in the 8 bit sums; the measured strength is too low then;
 - QZSS (since 0.4) was never received: no such satellite can be seen from Europe. Its signal is that of GPS with other codes;
-- no SBAS or Galileo; no power saving between positions.
+- no Galileo. No SBAS: at our window no such satellite arrives, all 19 codes were searched in 3 s of samples (`sdr/sbas.py`; two GPS satellites in the same recording had 11 and 7 sigma, SBAS at most 5.4, which is noise);
+- between positions that are wanted 10 s apart or more Android switches the receiver off (since the library no longer claims to do that itself).
 
 ## Devices with this chip
 

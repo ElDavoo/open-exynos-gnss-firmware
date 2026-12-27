@@ -10,18 +10,20 @@
 static void set(volatile u32 *r, u32 m) { *r |= m; }
 static void clr(volatile u32 *r, u32 m) { *r &= ~m; }
 static int bad;
+static void pause_us(void) { for (volatile u32 n = 0; n < 40; n++) ; }
 static void rf(u32 reg, u32 val) { if (radio_write(reg, val)) bad++; }
 static u32 rfr(u32 reg) { u32 v = 0; if (radio_read(reg, &v)) bad++; return v; }
 
+enum { PLL_NORMAL = 0x114ffc90, PLL_MIXER = 0x094ffc90 };
 /* PLL of the converter: 0x5a009c bit 6 falls (locked) */
-static int analog_pll(void)
+static int analog_pll(u32 clock)
 {
 	u32 t;
 
 	A(0x80) = 0x40;
 	A(0x84) = 0x10cff020;
 	A(0x94) = 0x00204300;
-	A(0x40) = A(0x40);
+	A(0x40) = clock == PLL_MIXER ? A(0x40) | 0x1000 : A(0x40) & ~0x1000u;
 	A(0x88) = 0x0164fff0;
 	A(0x8c) = 0x06590000;
 	A(0x90) = 0x3d0;
@@ -29,7 +31,7 @@ static int analog_pll(void)
 	A(0x50) = 0x10;
 	A(0x54) = 0x200;
 	A(0x94) = 0x00200300;
-	A(0x84) = 0x114ffc90;
+	A(0x84) = clock;
 	set(&A(0x94), 0x400);
 	for (t = ticks(); !(A(0x9c) & 0x200);)
 		if (ticks() - t > 330)
@@ -129,15 +131,89 @@ static u32 calibrate_middle(void)
 	return v;
 }
 
-/* The vendor's firmware tunes the mixer here (IP2). Not done yet: only the state it leaves the radio in */
-static void mixer(void)
+/*
+ * The mixer turns strong signals next to GPS into a disturbance unless its halves are balanced (IP2). The radio chip makes a test signal, the converter measures what is left of it, and we look for the
+ * two numbers with which that is least. See HARDWARE.md. An index counts from one end to the other, dac() is what the chip wants.
+ */
+static u32 dac(u32 index) { return index < 64 ? 127 - index : index - 64; }
+static u32 mixer_error(u32 i, u32 q)
 {
+	u32 t = ticks(), a, b;
+
+	A(0x40) = 0x18f0;
+	pause_us();
+	A(0x48) = 0x50000000 | dac(q) << 7 | dac(i);
+	A(0x40) = 0x19f0;
+	pause_us();
+	while (!(A(0x70) & 0x100))
+		if (ticks() - t > 330) {
+			bad++;
+			return ~0u;
+		}
+	a = (A(0x74) >> 5 & 0xfffff) >> 5;		/* the squares of 15 bits fit into 32 together */
+	b = (A(0x78) >> 5 & 0xfffff) >> 5;
+	return a * a + b * b;
+}
+/* the best index for I or Q between two, the other one stays */
+static u32 mixer_best(u32 i, u32 q, int for_q, u32 middle, u32 range, u32 step, u32 *least)
+{
+	u32 from = middle < range ? 0 : middle - range, to = middle + range > 127 ? 127 : middle + range, best = middle;
+
+	*least = ~0u;
+	for (u32 n = from; n <= to; n += step) {
+		u32 e = 0;
+		for (u32 k = 0; k < (step == 1 ? 4 : 1); k++)		/* one alone scatters by some steps */
+			e += (for_q ? mixer_error(i, n) : mixer_error(n, q)) / (step == 1 ? 4 : 1);
+		if (e < *least) {
+			*least = e;
+			best = n;
+		}
+	}
+	return best;
+}
+static int converter_again(u32 clock)
+{
+	int r;
+
+	A(0x20) = 0x1080;
+	wait_ticks(4);
+	A(0) = 0x00020000;
+	wait_ticks(1);
+	r = analog_pll(clock);
+	converter_on();
+	return r;
+}
+static int mixer(struct front *f)
+{
+	u32 i = 64, q, from = ticks();
+	int r;
+
+	clr(&B(0), 1);
+	r = converter_again(PLL_MIXER);
+	calibrate_middle();
+	A(0x20) = 0x1080;
+	clr(&REG(0x80040018), 0x80000);			/* nothing from the antenna */
+	rf(0x40, (rfr(0x40) & ~0x1f0u) | 0x17 << 4);
 	rf(0x3c, 0x461dcc);
-	rf(0x90, 0x13c0);
-	rf(0x78, 0x3e9008d8);
+	rf(0x90, 0x10);
+	rf(0x78, rfr(0x78) | 2);
+	rf(0x7c, 0x08360000);
+	for (u32 k = 0; k < 4; k++)
+		f->mixer_fixed += mixer_error(48, 64) / 4;		/* what we used before we could measure it */
+	q = mixer_best(i, 0, 1, 64, 64, 8, &f->mixer_error);
+	i = mixer_best(0, q, 0, 64, 64, 8, &f->mixer_error);
+	q = mixer_best(i, 0, 1, q, 16, 1, &f->mixer_error);
+	i = mixer_best(0, q, 0, i, 16, 1, &f->mixer_error);
+	f->mixer_i = i; f->mixer_q = q;
+	rf(0x90, dac(q) << 13 | dac(i) << 6);
+	rf(0x78, rfr(0x78) & ~2u);
 	rf(0x7c, 0x04340000);
-	A(0x40) = 0x9f0;
-	A(0x48) = 0x50002488;
+	set(&REG(0x80040018), 0x80000);
+	if (!r)
+		r = converter_again(PLL_NORMAL);
+	f->middle = calibrate_middle();
+	f->mixer_ticks = ticks() - from;
+	return r;
 }
 
 static void baseband_on(void)
@@ -197,14 +273,16 @@ int front_start(struct front *f)
 		return r;
 	set(&REG(0x80040018), 0x80000);		/* power of the receive path: without it only noise of the converter */
 	f->version = rfr(0x48);
-	r = analog_pll();
+	r = analog_pll(PLL_NORMAL);
 	if (r)
 		return r;
 	baseband_reset();
 	radio_registers();
 	converter_on();
 	f->middle = calibrate_middle();
-	mixer();
+	r = mixer(f);
+	if (r)
+		return r;
 #ifndef NOBIT1
 	set(&REG(0x80040018), 2);
 #endif
@@ -217,6 +295,19 @@ int front_start(struct front *f)
 #define RING_AT 0x2a000				/* up to 0x5dc00 */
 #define SAMPLES (0xc0000000u + RING_AT)
 
+/* the counter with 16.369 MHz which the start times are compared with. It runs from the start of the clocks: a time that is over never comes again */
+static u32 sample_clock(void)
+{
+	enum { CHANNEL = 5 };
+
+	REG(0xa003000c) = (REG(0xa003000c) & ~(0xfu << 4 * CHANNEL)) | 8u << 4 * CHANNEL;
+	REG(0xa0030014) = 1 << CHANNEL;
+	REG(0xa0030024) &= ~(1u << CHANNEL);
+	REG(0xa0030000) = 1 << CHANNEL;
+	while (REG(0xa0030004) & 1 << CHANNEL)
+		;
+	return REG(0xa003002c + 4 * CHANNEL);
+}
 /* samples of system s (0: GPS) into a ring in the sample memory */
 void samples_on(u32 s)
 {
@@ -231,13 +322,14 @@ void samples_on(u32 s)
 	B(0x1cc + 4 * s) = RING_KB << 16;
 	B(0x1cc + 4 * s) |= RING_AT / 8;
 	B(0x1cc + 4 * s) |= 0x2000000;
-	/* start and stop time in periods of 16.369 MHz; +0x138 counts periods of 1/16 of that */
-	B(0x158) = ((B(0x138 + 0xc * s) + 5000) << 4) & ~0xffu;
+	/* start and stop time in periods of 16.369 MHz */
+	B(0x158) = (sample_clock() + 0x4000) & ~0xffu;
 	B(0x15c) = 0xffffff00;
 }
 void samples_all(void)
 {
 	static const u32 ring[3] = { 80 << 16 | (RINGS_AT + 0x1e000) / 8, 80 << 16 | (RINGS_AT + 0xa000) / 8, 40 << 16 | RINGS_AT / 8 };	/* KB, start */
+	u32 start;
 
 	set(&BLOCK_CLOCKS, 1);
 	wait_ticks(1);
@@ -255,11 +347,12 @@ void samples_all(void)
 	wait_ticks(8);
 	set(&B(0), 0x4000);
 	B(0x184) = 0;
+	start = (sample_clock() + 0x4000) & ~0xffu;	/* 1 ms: all three together */
 	for (u32 s = 0; s < 3; s++) {
 		B(0x1cc + 4 * s) = ring[s] & 0xffff0000;
 		B(0x1cc + 4 * s) = ring[s];
 		B(0x1cc + 4 * s) = ring[s] | 0x2000000;
-		B(0x158 + 0x18 * s) = ((B(0x138) + 200) << 4) & ~0xffu;	/* start, in periods of 16.369 MHz */
+		B(0x158 + 0x18 * s) = start;
 	}
 }
 u32 samples_block(u32 s) { return B(0x1ec + 4 * s) >> 20 & 0xff; }

@@ -124,9 +124,33 @@ PLL: the values are in `analog_pll()` of `fw/front.c`; +0x9c bit 0x200 = locked,
 
 n = 0 GPS, 1 GLONASS, 2 BeiDou.
 
+### Search for interfering tones, and the filters against them
+
+Frequencies are numbers of 24 bits, one is 98.214 MHz / 2^24 = 5.85 Hz: `-(f - 1582677684 Hz) mod 49107000 Hz` in that unit.
+
+- **Search**: six words into +0x204 to +0x218, then command 0x31 into +0x1fc. Done when bit 0 of +0x200 is 0, then command 0x34. The eight strongest lines: +0x220 + 4 n frequency (bits 24 and 25: 0 = subtract the fourth word, 2 = add it), +0x240 + 4 n
+  strength (9 bits, shifted left by bits 9-13). Words: length, step?, channel?, distance of the three parts, frequency of the middle, length again. For GPS 0x43, 0xb57f, 0x1fff, 0x556, middle 1575.82 MHz, 0x43; GLONASS 0x43, 0xb57f, 0x17f9, 0x556, 1602.40 MHz, 0x43;
+  BeiDou 0x43, 0xb57f, 0x5fe9, 0x556, 1561.50 MHz, 0x43.
+- **Filter** n, a loop that follows a tone and subtracts it. Word 0: bits 7-11 and 12-15 speed (15 and 2 at first, 10 and 8 after two seconds), word 1: frequency to start with, `~(2 f)` in 24 bits, word 2: 0xf5f7f. +0x0c of the filter: frequency it is at now,
+  +0x10: strength of what it subtracts, 9 bits, bits 9-12: how many powers of two **less** (15: nothing there). Bit n of +0x84 switches it on.
+- **Strips**: +0x450 to +0x46c, 256 bits, one for each 8192 Hz around the middle of GPS: set = cut out. Not used by ours.
+
+### Calibration of the mixer (IP2)
+
+A mixer turns strong signals next to GPS (LTE, Wi-Fi) into a disturbance at low frequencies unless its two halves are balanced. Two numbers of 7 bits do that, one for I and one for Q. As an index 0-127 they count from one end to the other; what is written is index - 64 from 64 on and 127 - index below.
+
+1. Gain control off (bit 0 of +0x00 of the digital front end). Converter off (analog +0x20 = 0x1080, +0x00 = 0x20000), its PLL once more with bit 0x1000 of +0x40 set and +0x84 = 0x094ffc90, converter on, middle voltage again, +0x20 = 0x1080.
+2. Power of the receive path off (0x80040018 bit 0x80000), so that nothing comes from the antenna.
+3. Radio chip: 0x40 bits 4-8 = 0x17, 0x3c = 0x461dcc, 0x90 = 0x10, 0x78 bit 1 on, 0x7c = 0x08360000. It then makes a test signal itself.
+4. One measurement: analog +0x40 = 0x18f0, 1 us, +0x48 = 0x50000000 | Q << 7 | I, +0x40 = 0x19f0, 1 us, wait for bit 8 of +0x70. Results: bits 5-24 of +0x74 and of +0x78. The smaller the sum of their squares, the better.
+5. Search: Q in steps of 8 with I at index 64, I in steps of 8, then Q and I in steps of 1 up to 16 around what was found.
+6. Radio chip: 0x90 = Q << 13 | I << 6, 0x78 bit 1 off, 0x7c = 0x04340000. Power of the receive path on, converter and PLL as before (+0x84 = 0x114ffc90, bit 0x1000 of +0x40 off).
+
 ### Rings for all three systems
 
 `samples_all()` in `fw/front.c`. Order: 0x80 = 1, 0x41, rate of GPS, 0x1441, 0x1d441, then bit 0x4000 of +0x00, then for each system ring and start time. GPS and GLONASS need 4 KB per ms (8.18 MHz, 2 + 2 bits), BeiDou 2 KB. The vendor uses 10 ms for each, we 20 ms.
+
+**The start time** (+0x158) belongs to a counter with 16.369 MHz that runs from the start of the clocks. A time that is over never comes again: the rings stay empty, everything else looks normal. The counter: channel 5 of 0xa0030000, set up with 8 in bits 20-23 of +0x0c, then write 0x20 to +0x14, clear bit 5 of +0x24, write 0x20 to +0x00, wait until bit 5 of +0x04 is 0; the value is in +0x40. (+0x138 of the digital front end is not that counter; we took it for one until 0.4, and the start only worked because it always took equally long.)
 
 **Bit 0x4000 of +0x00 makes the rings endless.** Without it they stop when the counter of 32 bits (16.369 MHz) reaches the stop time, after 262 s at the latest, and all channels report frozen values.
 
@@ -229,8 +253,6 @@ The memory has room for 24 channels, and the engine keeps up with them: 8 to 13 
 
 ## Not known or not done yet
 
-- The mixer: the vendor measures its values at each start; we write those of one tablet. Other chips may want others.
-- The interference part: the vendor looks for single tones every few seconds (+0xf4 to +0xfc, commands in +0x1fc) and sets the eight filters. Ours are off.
 - A coarse scale of the sums: strong signals (above 40 dB-Hz) exceed 8 bits in 1 ms.
 - Kind of code 3 in word 0x00, perhaps Galileo: the texts of the vendor's firmware mention it, we have not seen it in use.
 - The upper half of word 0x20, words 0xc8, 0xd8 to 0xec.

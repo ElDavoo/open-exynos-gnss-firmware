@@ -7,6 +7,10 @@
 #include "num.h"
 #include "radio.h"
 #include "seek.h"
+#include "tone.h"
+#ifndef TONES_ON
+#define TONES_ON 0			/* look for interfering tones and filter them: works on the chip, not yet compared with enough satellites in view */
+#endif
 #include "when.h"
 
 #ifndef TRACE
@@ -148,7 +152,7 @@ static void idle(void)
 static u8 inbox[3400];
 int main(void)
 {
-	static const u8 version[] = "\x20\0\0\0" "open-exynos-gnss firmware 0.4";
+	static const u8 version[] = "\x20\0\0\0" "open-exynos-gnss firmware 0.5";
 	struct front f;
 	u32 last, second = 0, opened, more = 0;
 	int r, w;
@@ -158,6 +162,11 @@ int main(void)
 	samples_all();
 	w = host_wake();
 	say("open GNSS firmware: front end %d, main processor %d, radio chip %x, middle %u, %u errors", r, w, f.version, f.middle, f.bad);
+	say("mixer: I %u Q %u, error %u, with fixed values %u, %u ticks", f.mixer_i, f.mixer_q, f.mixer_error, f.mixer_fixed, f.mixer_ticks);
+	/* the time is that of the samples and stays 0 until the first one: the main processor must not get that, it would do without the time of day */
+	for (last = ticks(); !NOW32 && ticks() - last < 65536;)
+		;
+	say("first sample after %u ticks", ticks() - last);
 	wait_ticks(330);
 	corr_init();
 	now64();
@@ -178,6 +187,9 @@ int main(void)
 				chan_end(&ch[i]);
 		}
 		seek_run();
+#if TONES_ON
+		tone_run();
+#endif
 		/* once per second the main processor is asked for, gets everything, and may sleep again */
 		if (io_closed && ticks() - last >= 32768 && host_access(1)) {
 			last += 32768;
