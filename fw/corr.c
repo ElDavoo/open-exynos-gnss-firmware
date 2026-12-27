@@ -80,9 +80,9 @@ void corr_track(u32 rec, u32 num, s32 f, u32 start, u32 buf)
 	W(r + 0x20) = 6;
 	W(r + 0x30) = 0x0300e427;		/* bits 24 and 25: with other values the 4 places of a CHIP change their order */
 #ifndef TEST34
-#define TEST34 0x40
+#define TEST34 0x70			/* the smallest scale: the sums have 8 bits, and noise is 21 steps then. Signals of 42.6 dB-Hz reach the end; with 0x40, the vendor's value, 40.1 */
 #endif
-	W(r + 0x34) = sys == GPS ? TEST34 : sys == GLO ? 0x08000040 : 0x0a000040;
+	W(r + 0x34) = (sys == GPS ? 0 : sys == GLO ? 0x08000000 : 0x0a000000) | TEST34;
 	W(r + 0x80) = PAIR(hist, ener);
 	/* The second stage, energies of 20 ms, is not used here: as little work as possible. (With 0x145, BeiDou's value in the vendor's firmware,
 	 * it makes 320 point transforms at all 40 places, and the engine falls behind with ten channels) */

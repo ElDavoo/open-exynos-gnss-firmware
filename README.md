@@ -10,7 +10,7 @@ Works in daily use tests on one tablet, in Android 17 (LineageOS 24) on Linux 7.
 
 | | |
 |---|---|
-| Systems | GPS L1 C/A; GLONASS L1OF (all 14 channels); BeiDou B1I, also C38 to C46, which the vendor's firmware does not know |
+| Systems | GPS L1 C/A; GLONASS L1OF (all 14 channels); BeiDou B1I, also C38 to C46, which the vendor's firmware does not know; Galileo E1 together with the host software |
 | Satellites | up to 24 at once |
 | First position | 10 to 30 s at a window with known orbits |
 | Accuracy | the vendor's firmware is still a little better: median error 12 m (11 recordings, 4 to 37 m) against **14 m with ours** (14 recordings, 5 to 68 m), at two windows and outdoors, all calculated with the same version of the library. With good signals both measure equally well (spread about 5 m); ours has more outliers in the first seconds. *Until 26 December this line said "as good as the vendor's": that was wrong, a fault of our library made the vendor's positions worse* |
@@ -27,10 +27,11 @@ Better than the original: sums of 1 ms with a correlator in steps of 1/4 chip fo
 **Not tested or not there yet:**
 
 - tested on one device only, mostly indoors at a window, half an hour outside, and not while moving;
-- the filters against single interfering tones: search and filters work (the tablet's own tone at 1560 MHz, 60 times its 26 MHz crystal: a filter follows it within 1 kHz, and it is the strongest line in 1 of 40 searches instead of 9), but the automatic part is off (`DEFS=-DTONES_ON=1` switches it on), because it has not been compared with enough satellites in view;
+- the filters against single interfering tones are on since 0.6 (searched every 10 s; `DEFS=-DTONES_ON=0` switches them off). On this tablet one follows the tablet's own tone at 1560 MHz, 60 times its 26 MHz crystal. In four rounds in turns with 10 to 20 satellites in view it did no harm, and a gain cannot be told from chance: 9 to 11 satellites used with the search, 6 to 10 without;
 - strong signals (over 40 dB-Hz) may be cut in the 8 bit sums; the measured strength is too low then;
 - QZSS (since 0.4) was never received: no such satellite can be seen from Europe. Its signal is that of GPS with other codes;
-- no Galileo. No SBAS: at our window no such satellite arrives, all 19 codes were searched in 3 s of samples (`sdr/sbas.py`; two GPS satellites in the same recording had 11 and 7 sigma, SBAS at most 5.4, which is noise);
+- **Galileo** works together with the [host software](https://github.com/ElDavoo/open-exynos-gnss): the correlation engine cannot make its codes, so the firmware hands over a second of raw samples every few seconds while it goes on with everything else, and the main processor does the rest;
+- no SBAS. Two approaches failed: all 19 codes in 3 s of samples without knowing anything (`sdr/sbas.py`: at most 5.4 sigma, which is noise; two GPS satellites in the same recording had 11 and 7), and 10 s with the clock error known from GPS, only +-250 Hz around the right frequency and in steps of the 2 ms symbols (at most 4.9 sigma; EGNOS 123 and 136: 4.5 and 4.1). The satellites stand low in the south, and nothing of them arrives where the tablet can be;
 - between positions that are wanted 10 s apart or more Android switches the receiver off (since the library no longer claims to do that itself).
 
 ## Devices with this chip

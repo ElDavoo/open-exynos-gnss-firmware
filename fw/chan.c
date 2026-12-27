@@ -404,6 +404,34 @@ static void codetest(struct chan *c, u32 at)
 		}
 }
 #endif
+#ifdef SUMTEST
+/* how large do the sums get? Lines with the largest one and the noise (square, times 16) of some thousand ms */
+static void sumtest(struct chan *c, s32 a, s32 b, s32 x, s32 y)
+{
+	static struct { u32 n, noise, power, cut; s32 top; } t[NCH];
+	u32 i = c - ch;
+
+	a = a < 0 ? -a : a; b = b < 0 ? -b : b;
+	t[i].top = a > t[i].top ? a : t[i].top;
+	t[i].top = b > t[i].top ? b : t[i].top;
+	t[i].cut += (a >= 127) + (b >= 127);
+	t[i].noise += x * x + y * y;
+	t[i].power += a * a + b * b;
+	if (++t[i].n == 4096) {
+		say("SUM G%u snr %d top %d cut %u noise %u power %u", c->num, c->snr, t[i].top, t[i].cut, t[i].noise >> 8, t[i].power >> 8);
+		memset(&t[i], 0, sizeof(t[i]));
+	}
+}
+#endif
+#ifdef LIMIT				/* a test: as if the end came earlier */
+#define CUT(x) ((x) > LIMIT ? LIMIT : (x) < -LIMIT ? -LIMIT : (x))
+#else
+#define LIMIT 127
+#define CUT(x) (x)
+#endif
+#ifndef SAVE
+#define SAVE 1
+#endif
 static void read_sums(struct chan *c)
 {
 	u32 wp = track_next(c->buf), s = side[c->sys];
@@ -411,6 +439,17 @@ static void read_sums(struct chan *c)
 	while (c->rd != wp && wp < TRACK_ENTRIES && !c->drop) {
 		u32 a = track_entry(c->buf, c->rd), v = PAIR_AT(a, MID), e = PAIR_AT(a, MID - s), l = PAIR_AT(a, MID + s), x = PAIR_AT(a, 1), y = PAIR_AT(a, 38), k;
 		s32 er = re(e), em = im(e), lr = re(l), lm = im(l);
+		s32 vr = CUT(re(v)), vm = CUT(im(v));
+
+		/* Cut off at 8 bits: half a chip beside it there is half of the signal, so both sides together are what is missing here. In a simulation less than 1 dB is missing up to 50 dB-Hz (sdr/clip.py) */
+		if (SAVE && (vr >= LIMIT || vr <= -LIMIT || vm >= LIMIT || vm <= -LIMIT)) {
+			s32 r = er + lr, i = em + lm;
+
+			if (vr >= LIMIT ? r > vr : vr <= -LIMIT && r < vr)
+				vr = r;
+			if (vm >= LIMIT ? i > vm : vm <= -LIMIT && i < vm)
+				vm = i;
+		}
 
 		/*
 		 * "Double delta": 2 (L1 - E1) - (L2 - E2) with the places half as far from the middle. The slope for the signal itself is the same, but
@@ -426,17 +465,20 @@ static void read_sums(struct chan *c)
 #ifdef CODETEST
 		codetest(c, a);
 #endif
+#ifdef SUMTEST
+		sumtest(c, re(v), im(v), re(x), im(x));
+#endif
 		if (!c->sure && c->sys == GPS)
-			edges(c, re(v), im(v));
+			edges(c, vr, vm);
 		k = c->sync ? c->ph / 5u : 0;
 		if (SOFTWIPE && c->sync && sig_pattern[c->sys] >> c->ph & 1) {
-			c->si[k] -= re(v); c->sq[k] -= im(v);
+			c->si[k] -= vr; c->sq[k] -= vm;
 			c->ei -= er; c->eq -= em;
 			c->li -= lr; c->lq -= lm;
 			c->ni[0] -= re(x); c->nq[0] -= im(x);
 			c->ni[1] -= re(y); c->nq[1] -= im(y);
 		} else {
-			c->si[k] += re(v); c->sq[k] += im(v);
+			c->si[k] += vr; c->sq[k] += vm;
 			c->ei += er; c->eq += em;
 			c->li += lr; c->lq += lm;
 			c->ni[0] += re(x); c->nq[0] += im(x);

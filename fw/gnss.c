@@ -7,9 +7,10 @@
 #include "num.h"
 #include "radio.h"
 #include "seek.h"
+#include "raw.h"
 #include "tone.h"
 #ifndef TONES_ON
-#define TONES_ON 0			/* look for interfering tones and filter them: works on the chip, not yet compared with enough satellites in view */
+#define TONES_ON 1			/* look for interfering tones every 10 s and filter them */
 #endif
 #include "when.h"
 
@@ -152,7 +153,7 @@ static void idle(void)
 static u8 inbox[3400];
 int main(void)
 {
-	static const u8 version[] = "\x20\0\0\0" "open-exynos-gnss firmware 0.5";
+	static const u8 version[] = "\x20\0\0\0" "open-exynos-gnss firmware 0.6";
 	struct front f;
 	u32 last, second = 0, opened, more = 0;
 	int r, w;
@@ -187,6 +188,7 @@ int main(void)
 				chan_end(&ch[i]);
 		}
 		seek_run();
+		raw_run();
 #if TONES_ON
 		tone_run();
 #endif
@@ -212,6 +214,8 @@ int main(void)
 				aims_take(inbox, n);
 			if (n >= 12 && mid == 0x54)		/* only our own host software: how well our place is known, m */
 				place_unc = inbox[4] | inbox[5] << 8 | inbox[6] << 16 | (u32)inbox[7] << 24;
+			if (n >= 8 && mid == 0x55)		/* only our own host software: raw samples */
+				raw_want(inbox[4] | inbox[5] << 8);
 			if (n >= 0 && mid == 0x50) {		/* the end */
 				send_message(0x50, "\x08\0\0\0\0\0\0\0", 8);
 				radio_off();
@@ -225,7 +229,8 @@ int main(void)
 			if (ticks() - opened > (more ? 9800 : 1600))	/* 50 ms for answers */
 				io_closed = 1;
 		} else if (ticks() - last < 32768) {
-			host_access(0);
+			if (!raw_run())				/* they go into its memory: it has to stay awake */
+				host_access(0);
 			if (!REG(0xa0010014)) {		/* the crystal has gone */
 				io_closed = 0;
 				say("no clock");
@@ -234,6 +239,7 @@ int main(void)
 					;
 			}
 		}
-		idle();
+		if (!raw_run())
+			idle();
 	}
 }

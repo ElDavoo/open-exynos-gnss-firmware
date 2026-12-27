@@ -179,7 +179,7 @@ Addresses inside the sample memory are given divided by 8. "Vendor": values of t
 
 | Offset | Meaning |
 |---|---|
-| 0x00 | bits 0-14 next record; then the system: GPS 0x00100000, GLONASS 0xc0528000 \| (channel + 7) << 26, BeiDou 0x00370000; bit 24 set for tracking. (Bits 15-16 are the kind of code: 0 GPS, 1 GLONASS, 2 BeiDou; 3 is unexplored) |
+| 0x00 | bits 0-14 next record; then the system: GPS 0x00100000, GLONASS 0xc0528000 \| (channel + 7) << 26, BeiDou 0x00370000; bit 24 set for tracking. (Bits 15-16 are the kind of code: 0 GPS, 1 GLONASS, 2 BeiDou; 3 does nothing) |
 | 0x04 | mode: tracking 0xc248800f (BeiDou 0xc248880c), wide search 0x04888009, narrow search 0x0c88800f. Bits 12-15: samples per chip (8); with other values the places lose their spacing |
 | 0x08, 0x0c | buffers: header, sums, energies, peaks (see `fw/corr.c`) |
 | 0x10, 0x14 | flags, software's and engine's half. A flag is raised when both halves differ. Bits 0 and 17 of 0x10 with bits 0, 1, 16, 17 of 0x14 hand the record over. 0x40 samples overwritten before use, 0x80 sum too large, 0x80000 finished, 0x800000 transform overflow, 0x8000000 scaling error |
@@ -227,7 +227,16 @@ The vendor's firmware can stream the samples of the radio ("SOFTI"): 1 KB blocks
 
 - GPS: 8 x 1.0230625 MHz, 4.09 MB/s. One byte holds two samples, low half first. Bits 0-1 are I, bits 2-3 Q, each magnitude (1 or 3) and sign.
 - The core's clock is 16.369 MHz, 61 ppm above 16 x 1.023 MHz. So the signal lies at 96250 Hz, and the C/A code drifts by half a sample per millisecond.
-- Frequency = 96250 Hz + clock error - Doppler.
+- Frequency = 96250 Hz + clock error - Doppler. So the spectrum is mirrored: an approaching satellite is lower.
+- A block of 1 KB begins at a multiple of 2048 ticks of the core's clock. The correlation engine and the raw samples agree within 1 to 2 ticks (`sdr/late.py`, four GPS satellites: -1.1 to -1.6 ticks of 16.369 MHz).
+
+**Raw samples while the receiver works** (`fw/raw.c`, since 0.6): our firmware does the same next to its normal work. The host clears +0xff000 of the shared memory, sends message 0x55 (u16 at +4: number of blocks), and takes the blocks out of the ring of 1 MB (a quarter of a second) at +0x100000. At +0xff000: `GRAW`, blocks written, most blocks that the core was behind, blocks lost, then u64 the time (units of 1/128 tick) when the first block was seen to begin. Copying 1.2 s every 5 s with 24 channels: at most 26 blocks of 80 behind, none lost.
+
+### Galileo
+
+- **The correlation engine cannot do it.** Kind of code 3 (bits 15-16 of word 0x00) is skipped: in six variants the time of the record never advanced and no sums appeared (`fw/kind.c`). `fw/kind.c` with `sdr/kind.py` also recovers the code that the engine makes, by correlating it with itself: 995 of 1023 chips of GPS 1. The period of a code at frequency 0 is 16368 ticks for all kinds. There are no Galileo codes in the vendor's firmware, although its texts mention the system: they would need 4 KB per satellite, because they are random numbers and not made by a shift register.
+- **The radio receives it.** E1 has the same frequency as GPS L1 and passes the same filter. `sdr/galileo.py` finds satellites without knowing anything: E10, E11, E18 and E25 within 1.4 chips of the place that their orbits predict.
+- So the main processor does the correlation, from raw samples: `src/gal.c` in [open-exynos-gnss](https://github.com/ElDavoo/open-exynos-gnss). Knowing position and time from the other satellites, it only has to look at one place, and can add up 100 ms in phase with the pilot signal E1-C. That finds satellites at 12 dB-Hz.
 
 `sdr/find.py` finds satellites in such a recording with public codes only. First success on 2026-12-24: G10 with 13.8 sigma in 240 ms indoors, 1750 Hz measured, 1884 Hz predicted from public orbits. The vendor's search reported the same satellite with 30 dB-Hz at that moment.
 
@@ -251,8 +260,24 @@ Reflections: early and late at a half and a quarter of a chip together ("double 
 
 The memory has room for 24 channels, and the engine keeps up with them: 8 to 13 ms behind, with the samples staying for 20 ms.
 
+## Strong signals
+
+The engine delivers sums of 1 ms with 8 bits. Word 0x34 of a tracking record (bits 4 to 6) is their scale. Measured on the noise: 0x40, the vendor's value, 28 to 30 steps; 0x70, 21 steps. More bits (0x71, 0x78, 0xf0, 0x170) change nothing, so
+21 is the smallest. A signal alone reaches the end at 40 dB-Hz with 0x40 and at 42.6 dB-Hz with 0x70. Open sky gives 45 to 50.
+
+What is cut off can be had back: half a chip beside the middle there is half of the signal, so both sides together are as large as the middle, and each of them has room for 6 dB more. `read_sums()` in `fw/chan.c` takes that sum where the middle
+is at the end.
+
+| C/N0, simulated (`sdr/clip.py`) | 0x40 | 0x70 | 0x70 and the sides |
+|---|---|---|---|
+| 40 | 39.5 | 39.9 | 40.0 |
+| 44 | 41.4 | 43.2 | 44.1 |
+| 48 | 42.0 | 44.4 | 47.8 |
+| 50 | 42.2 | 44.6 | 49.2 |
+
+At a window no signal is that strong, so it was tested on the chip with an earlier end (20 instead of 127, `-DLIMIT=20`, two rounds in turns, mean of 7 satellites): 21.1 dB-Hz without the sides, 27.5 with them, 26.5 without the early end.
+**Not tested**: real signals above 42 dB-Hz, under open sky.
+
 ## Not known or not done yet
 
-- A coarse scale of the sums: strong signals (above 40 dB-Hz) exceed 8 bits in 1 ms.
-- Kind of code 3 in word 0x00, perhaps Galileo: the texts of the vendor's firmware mention it, we have not seen it in use.
 - The upper half of word 0x20, words 0xc8, 0xd8 to 0xec.

@@ -326,6 +326,7 @@ void samples_on(u32 s)
 	B(0x158) = (sample_clock() + 0x4000) & ~0xffu;
 	B(0x15c) = 0xffffff00;
 }
+u32 samples_start;				/* the rings began then, sample clock: blocks begin a multiple of 2048 ticks later */
 void samples_all(void)
 {
 	static const u32 ring[3] = { 80 << 16 | (RINGS_AT + 0x1e000) / 8, 80 << 16 | (RINGS_AT + 0xa000) / 8, 40 << 16 | RINGS_AT / 8 };	/* KB, start */
@@ -347,7 +348,7 @@ void samples_all(void)
 	wait_ticks(8);
 	set(&B(0), 0x4000);
 	B(0x184) = 0;
-	start = (sample_clock() + 0x4000) & ~0xffu;	/* 1 ms: all three together */
+	samples_start = start = (sample_clock() + 0x4000) & ~0xffu;	/* 1 ms: all three together */
 	for (u32 s = 0; s < 3; s++) {
 		B(0x1cc + 4 * s) = ring[s] & 0xffff0000;
 		B(0x1cc + 4 * s) = ring[s];
@@ -357,6 +358,16 @@ void samples_all(void)
 }
 u32 samples_block(u32 s) { return B(0x1ec + 4 * s) >> 20 & 0xff; }
 u32 samples_raw(u32 s) { return B(0x1ec + 4 * s); }
+/* from the ring of a program that has all three */
+void samples_copy_from(u32 ring_at, u32 block, u32 to)
+{
+	const u32 *p = (const u32 *)(0xc0000000u + ring_at + 1024 * block);
+	u32 *d = (u32 *)to;
+	u32 n = 32;
+
+	/* eight words at a time */
+	__asm__ volatile("1: ldmia %0!, {r4-r7}\n stmia %1!, {r4-r7}\n ldmia %0!, {r4-r7}\n stmia %1!, {r4-r7}\n subs %2, #1\n bne 1b" : "+l"(p), "+l"(d), "+l"(n) : : "r4", "r5", "r6", "r7", "memory", "cc");
+}
 void samples_copy(u32 block, u32 to)
 {
 	const volatile u32 *p = (const u32 *)(SAMPLES + 1024 * block);
