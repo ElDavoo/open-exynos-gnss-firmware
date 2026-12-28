@@ -35,6 +35,10 @@ The processor never sees single samples in normal operation. The engine works on
 | 0xa0050000 | analog converter and its PLL |
 | 0xc0000000 | sample memory, 376 KB: channel records, results, sample rings |
 
+## Antenna
+
+In the SM-T585 the GPS antenna is a small flexible circuit on the inside of the back cover, in the **top right corner** seen from the front, held upright: about 12 mm from the right edge and 9 mm from the top. The Wi-Fi and Bluetooth antenna is beside it, towards the middle; the mobile network's main antenna is in the top left corner. From Samsung's public filing at the FCC (ID [A3LSMT585](https://fccid.io/A3LSMT585): antenna diagram in the SAR report, photos of the inside). In Android's coordinates, from the middle of the screen: x = 65, y = 118, z = -7 mm, which the ROM reports as `GnssAntennaInfo`. Where the phase centre lies and how the reception depends on the direction is not known.
+
 ## Processor and start
 
 Cortex-M0+ r0p1 (ARMv6-M: no MPU, no debug unit, Thumb-2 instructions fault), 183 MHz, 32 interrupts. **No signature check.** The first word of the image must be a `bl` to the entry point. The main processor starts it with boot command 1 (0x50000000, length). Boot commands 5 and 6 read and write any word while the ROM waits.
